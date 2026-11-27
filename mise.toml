@@ -20,7 +20,7 @@ prompt = "Git/JJ author email"
 fish = "latest"
 git = "latest"
 curl = "latest"
-tar = "latest"
+tar = { version = "latest", names = { brew = "gnu-tar" } }
 gzip = "latest"
 unzip = "latest"
 bc = "latest"
