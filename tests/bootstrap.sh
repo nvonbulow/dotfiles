@@ -118,7 +118,10 @@ run_installer() (
 )
 
 apply() {
-    if ! run_installer >"$fixture/install.log" 2>&1; then
+    # HOME/XDG isolation does not isolate the machine's login account.
+    # Keep real account changes out of hosted Linux/macOS application tests.
+    if [[ $mode == apps ]]; then set -- --skip user "$@"; fi
+    if ! run_installer "$@" >"$fixture/install.log" 2>&1; then
         cat "$fixture/install.log" >&2
         fail "installer failed in $fixture"
     fi
@@ -451,7 +454,16 @@ plugin_heads() {
     done
 }
 
+account_shell() {
+    if [[ $platform == macos ]]; then
+        dscl . -read "/Users/$(id -un)" UserShell
+    else
+        getent passwd "$(id -u)" | cut -d: -f7
+    fi
+}
+
 apps() (
+    original_shell=$(account_shell)
     app_fixture apps-preview
     # Bootstrap the shared test binary before reading native config/status.
     curl -fsSL https://mise.run -o "$TMPDIR/mise-installer"
@@ -463,6 +475,7 @@ apps() (
         assert_contains "$fixture/preview.log" "$needle"
     done
     assert_contains "$fixture/preview.log" '0.12.6'
+    assert_contains "$fixture/preview.log" 'login shell'
     for path in .config/nvim .config/fish .config/tmux .pi .omp .local/share/dotfiles/fisher \
         .local/share/nvim/lazy .local/share/mise/installs; do
         assert_absent "$HOME/$path"
@@ -624,6 +637,7 @@ apps() (
         fi
     done
     pass 'apps 7-8 identical Fisher seed migration and preserved unowned/native repository conflicts'
+    assert_eq "$(account_shell)" "$original_shell" 'login account unchanged by application fixtures'
 )
 
 if [[ $mode == apps ]]; then

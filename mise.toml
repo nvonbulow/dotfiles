@@ -28,6 +28,9 @@ make = { version = "latest", os = "linux" }
 ca-certificates = { version = "latest", os = "linux" }
 cxx-toolchain = { version = "latest", os = "linux", names = { apt = "build-essential", dnf = "gcc-c++", pacman = "base-devel", apk = "build-base", zypper = "gcc-c++", brew = "llvm" } }
 
+[bootstrap.user]
+login_shell = "fish"
+
 [bootstrap.repos."{{ xdg_data_home }}/dotfiles/fisher"]
 url = "https://github.com/jorgebucaran/fisher.git"
 ref = "a04308be92daa6cfecdbb0ca58b1e8508664cff2"
