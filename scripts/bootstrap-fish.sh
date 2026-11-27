@@ -62,12 +62,16 @@ else
     touch "$variables"
 fi
 ln -s "$variables" "$tempdir/config/fish/fish_variables"
+# Keep Fisher's manifest lookup in the sandbox; its supported fisher_path
+# override sends plugin files to the real destination without changing Fish's
+# read-only __fish_config_dir.
+ln -s "$manifest" "$tempdir/config/fish/fish_plugins"
 controlled_fish() {
     XDG_CONFIG_HOME="$tempdir/config" XDG_CONFIG_DIRS="$tempdir/config" \
     DOTFILES_FISH_CONFIG_DIR="$config_dir" TMPDIR="$tempdir" \
     fish --init-command '
-        set -g __fish_config_dir "$DOTFILES_FISH_CONFIG_DIR"
-        set -gp fish_function_path "$__fish_config_dir/functions"
+        set -g fisher_path "$DOTFILES_FISH_CONFIG_DIR"
+        set -gp fish_function_path "$fisher_path/functions"
     ' "$@"
 }
 
@@ -95,11 +99,10 @@ if [[ -e "$seed" || -L "$seed" ]]; then
 fi
 
 controlled_fish --command '
-    test "$__fish_config_dir" = "$argv[2]"; or begin
-        echo "Fish bootstrap: Unexpected Fish config directory: $__fish_config_dir (expected $argv[2])" >&2
+    test "$fisher_path" = "$argv[2]"; and test "$__fish_config_dir/fish_plugins" -ef "$argv[2]/fish_plugins"; or begin
+        echo "Fish bootstrap: Unexpected Fisher destination or manifest (expected $argv[2])" >&2
         exit 1
     end
-    set -g fisher_path $__fish_config_dir
     source "$argv[1]"; or exit 1
     fisher update </dev/null
 ' -- "$fisher_source" "$config_dir" || fail "Fisher update failed for $manifest"
