@@ -16,6 +16,8 @@ fi
 source_repo=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
 work=$(mktemp -d '/tmp/dotfiles smoke.XXXXXX')
 trap 'rm -rf -- "$work"' EXIT
+# macOS aliases /tmp to /private/tmp; keep every fixture path physical like mise.
+work=$(CDPATH= cd -- "$work" && pwd -P)
 trap 'printf "FAIL: line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
