@@ -11,13 +11,11 @@ source_manifest=$repo_root/home/.config/fish/fish_plugins
 settings=$config_dir/conf.d/00-tide-vars.fish
 vcs=$config_dir/functions/_tide_item_vcs.fish
 
-command -v fish >/dev/null || fail 'Fish >=3.6 is required; install or upgrade Fish with your native package manager.'
+command -v fish >/dev/null || fail 'Fish >=4.0 is required by Tide 6.2.1; install or upgrade Fish with your native package manager.'
 fish --no-config --command '
     set -l parts (string split . -- $version)
-    test "$parts[1]" -gt 3; or begin
-        test "$parts[1]" -eq 3; and test "$parts[2]" -ge 6
-    end
-' || fail 'Fish >=3.6 is required; upgrade Fish with your native package manager, then rerun mise bootstrap.'
+    test "$parts[1]" -ge 4
+' || fail 'Fish >=4.0 is required by Tide 6.2.1; upgrade Fish with your native package manager, then rerun mise bootstrap.'
 [[ -f "$manifest" && ! -L "$manifest" ]] || fail "Expected a deployed regular, non-symlink manifest: $manifest"
 cmp -s "$source_manifest" "$manifest" || fail "Deployed manifest differs from $source_manifest: $manifest"
 [[ -f "$fisher_source" ]] || fail "Missing native Fisher function: $fisher_source"
@@ -129,6 +127,14 @@ controlled_fish --command '
     for name in fisher tide _tide_item_git _tide_item_vcs
         functions --query $name; or begin
             echo "Fish bootstrap: Missing function: $name" >&2
+            exit 1
+        end
+    end
+    # The renderer also declares the built-in pwd/newline item functions.
+    source "$fisher_path/functions/_tide_2_line_prompt.fish"; or exit 1
+    for item in $tide_left_prompt_items $tide_right_prompt_items
+        functions --query _tide_item_$item; or begin
+            echo "Fish bootstrap: Missing configured Tide item: $item" >&2
             exit 1
         end
     end

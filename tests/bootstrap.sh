@@ -493,6 +493,19 @@ apps() (
         end
         diff "$HOME/.config/fish/fish_plugins" (fisher list | psub); or exit 1
     '
+    # Exercise the renderer that Fish's asynchronous prompt worker calls.
+    # Its final exit status can be zero even after an unknown-item error.
+    app_exec fish --interactive --command '
+        source "$HOME/.config/fish/functions/fish_prompt.fish"; or exit 1
+        set -g _tide_status 0
+        set -g _tide_pipestatus 0
+        set -g CMD_DURATION 0
+        _tide_2_line_prompt
+    ' >"$fixture/prompt.out" 2>"$fixture/prompt.err" || {
+        cat "$fixture/prompt.err"; fail "Tide prompt rendering failed";
+    }
+    [[ ! -s $fixture/prompt.err ]] || { cat "$fixture/prompt.err"; fail 'Tide prompt emitted errors'; }
+    assert_contains "$fixture/prompt.out" '@PWD@'
     if grep -Ei 'configure.*tide|tide.*configure.*now' "$fixture/install.log"; then fail 'Tide opened a wizard'; fi
     assert_regular "$HOME/.config/tmux/plugins/tmux-which-key/plugin/init.tmux"
     # Fresh real processes repeat all locked-head, executable and parser readiness

@@ -18,11 +18,13 @@ The installer locates mise or installs the pinned baseline, rejects older versio
 mise bootstrap --only task        # rerun apps after native provisioning/deployment
 ```
 
-Full setup requires a supported native package provider and root/sudo access for missing packages; macOS also requires Apple Command Line Tools (`xcode-select --install`). The automated macOS target is Apple Silicon. No alternate package manager, full Xcode, GUI apps, fonts, login-shell change, authentication, or services are installed. Fish must be >=3.6; upgrade an older installed Fish through your native provider before rerunning.
+Full setup requires a supported native package provider and root/sudo access for missing packages; macOS also requires Apple Command Line Tools (`xcode-select --install`). The automated macOS target is Apple Silicon. No alternate package manager, full Xcode, GUI apps, fonts, login-shell change, authentication, or services are installed. Tide v6.2.1 requires Fish >=4.0; upgrade an older installed Fish through your native provider before rerunning.
 
 The tools-only `home/.config/mise/conf.d/dotfiles-tools.toml` is included by the project and linked globally, making Neovim, tmux, Tree-sitter CLI, JJ, ripgrep, fd, Node and Python available outside the checkout. It does not replace your global `config.toml`; normal mise overrides still apply. Full bootstrap merges global/project declarations, so unrelated missing global tools may also be installed.
 
 The bootstrap task installs pinned Fisher/Tide, missing TPM plugins on a private tmux socket, locked Neovim plugins, Mason tools and all declared Tree-sitter parsers. Xcode-specific tooling is conditional on working full Xcode. It never reloads live tmux sessions, cleans plugins, or updates source lockfiles. Task/hooks run on every selected phase; repeat runs preserve unmanaged runtime state. Fisher failures restore the desired manifest, not all partially changed runtime files. Native `--upgrade` does not update these arbitrary plugin commands.
+
+Fish bootstrap checks every configured Tide prompt item, including Bun, against the pinned release. Application smoke coverage also renders the two-line prompt and rejects rendering errors rather than checking plugin installation alone.
 
 **Do not perform a live-home cutover without explicit authorization.** First separately back up conflicting regular files left by chezmoi and move them aside deliberately. Matching contents still conflict with symlink deployment. The installer never adds `--force-dotfiles`; force is destructive and makes no durable backup. Copy/template apply overwrites destination edits, so inspect and capture intentional changes first.
 
