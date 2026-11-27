@@ -43,14 +43,14 @@ Copy/template apply overwrites destination edits. Capture intentional copy edits
 ## Mappings and deployment invariants
 
 - `~/.config/nvim/init.lua` -> `home/.config/nvim/init.lua` (symlink).
-- `~/.config/fish/conf.d/mise-activate.fish` -> `home/.config/fish/conf.d/mise-activate.fish` (symlink).
+- `~/.config/fish/config.fish` preserves local content around a native PATH line and `fish = "auto"` activation block; prune the obsolete managed `conf.d/mise-activate.fish` hook.
 - `~/.pi/agent/settings.json` -> `home/.pi/agent/settings.json` (copy, `0600`).
 - `~/.omp/agent/config.yml` -> `home/.omp/agent/config.yml` (copy, `0600`).
-- `.pi`, `.pi/agent`, and `.omp/agent` are real private `0700` directories, declared in `mise.toml`; do not use naming prefixes or whole-directory links.
+- `.pi`, `.pi/agent`, `.omp/agent`, and `.ssh` are real private `0700` directories, declared in `mise.toml`; preserve SSH contents and never capture keys. Do not use naming prefixes or whole-directory links.
 - Pi/omp agent `skills` and `AGENTS.md` links contain literally `../../.config/agents/skills` and `../../.config/agents/AGENTS.md`. They resolve within the destination home; dangling referents are valid. Reject regular-file/directory conflicts and preserve the existing shared instructions rather than creating placeholders.
 - Keep `.config/nvim/.neoconf.json` inactive; do not deploy raw `.tera` or retired control files.
 - Preserve target-only files. Pruning removes only recorded obsolete managed files, not unmanaged leaves.
-- Fish is the sole managed interactive shell. Preserve interactive-only mise activation; bootstrap owns pinned Fisher/Tide installation, never shell startup. Windows, WSL-specific wrappers, WezTerm, Zsh, and fsh are retired; do not recreate them or delete live legacy state.
+- Fish is the sole managed interactive shell. Use native interactive activation/noninteractive shims, never duplicate activation hooks; bootstrap owns pinned Fisher/Tide installation, never shell startup. The global mise fragment sets `EDITOR`/`VISUAL` to `nvim`. Windows, WSL-specific wrappers, WezTerm, Zsh, and fsh are retired; do not recreate them or delete live legacy state.
 
 ## Safety and deployment
 
@@ -58,11 +58,11 @@ Never commit credentials, tokens, auth files, sessions, caches, generated plugin
 
 `./install.sh --dry-run` previews bootstrap; it may install mise and record trust but must not deploy targets or save prompted identity. Native status/diff provides rendered template inspection separately.
 
-**Live-home deployment requires explicit authorization in this conversation.** `./install.sh` runs native packages → repos → dotfiles → Fish login shell → tools → application task. Configuration-only deployment is `./install.sh --only files,dotfiles`; `./install.sh --skip user` omits account changes; `mise bootstrap --only task` reruns application setup after provisioning/deployment. Native login-shell setup may require sudo/chsh authentication even with `--yes`, affects new login sessions, and is not rolled back on later task failure. Before first live cutover, separately back up and deliberately move aside conflicting chezmoi regular files, even when contents match. Never add implicit `--force-dotfiles`: force makes no durable backup.
+**Live-home deployment requires explicit authorization in this conversation.** `./install.sh` runs native packages → repos → dotfiles → Fish activation/macOS preferences → Fish login shell → tools → application task. Configuration-only deployment is `./install.sh --only files,dotfiles,mise-shell-activate`; `./install.sh --skip user,macos-defaults` omits account/preference changes; `mise bootstrap --only task` reruns application setup after provisioning/deployment. Native login-shell setup may require sudo/chsh authentication even with `--yes`, affects new login sessions, and is not rolled back on later task failure. Native macOS keyboard/Finder defaults do not restart apps or undo removed declarations. Before first live cutover, separately back up and deliberately move aside conflicting chezmoi regular files, even when contents match. Never add implicit `--force-dotfiles`: force makes no durable backup.
 
-Remote deployment uses `mise bootstrap --from <repository-url> --from-dir <persistent-checkout> --prune-dotfiles`, optionally `--prompt-vars`. Keep the checkout for symlink referents. The tools-only global fragment preserves global `config.toml`; native global/project declarations merge, so full bootstrap can install unrelated declared missing global tools. Do not adopt history.
+Remote deployment uses `mise bootstrap --from <repository-url> --from-dir <persistent-checkout> --prune-dotfiles`, optionally `--prompt-vars`. Keep the checkout for symlink referents. The shared tool/environment fragment preserves global `config.toml`; native global/project declarations merge, so full bootstrap can install unrelated declared missing global tools. Do not adopt history.
 
-Full setup needs native package privileges/provider and macOS CLT. It installs pinned Fish/locked Neovim plugins, Mason tools/parsers and missing TPM plugins through a private tmux server; no live reload, cleanup, source lock writes, GUI/font/auth/service setup. Task/hooks rerun with their phases; plugin failure is not a full runtime rollback. CI separates configuration and real application fixtures; real full application fixtures must skip `user` because HOME/XDG isolation does not isolate the account or `/etc/shells`. Test actual login-shell changes only in disposable containers.
+Full setup needs native package privileges/provider and macOS CLT. It installs pinned Fish/locked Neovim plugins, Mason tools/parsers and missing TPM plugins through a private tmux server; no live reload, cleanup, source lock writes, GUI/font/auth/service setup. Task/hooks rerun with their phases; plugin failure is not a full runtime rollback. CI separates configuration and real application fixtures; real full application fixtures must skip `user,macos-defaults` because HOME/XDG isolation does not safely isolate the account, `/etc/shells`, or macOS preferences. Test actual login-shell changes only in disposable containers.
 
 Destructive VCS actions, shared-history rewrites, and out-of-scope deletions require explicit authorization. If recovery is necessary, inspect `jj op log` and explain impact before `jj undo` or `jj op restore <op-id>`; do not overwrite unrelated user work.
 

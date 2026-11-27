@@ -111,16 +111,16 @@ use_fixture() {
 run_installer() (
     cd "$repo"
     if [[ $mode == dotfiles ]]; then
-        ./install.sh --only files,dotfiles "$@" </dev/null
+        ./install.sh --only files,dotfiles,mise-shell-activate "$@" </dev/null
     else
         ./install.sh "$@" </dev/null
     fi
 )
 
 apply() {
-    # HOME/XDG isolation does not isolate the machine's login account.
-    # Keep real account changes out of hosted Linux/macOS application tests.
-    if [[ $mode == apps ]]; then set -- --skip user "$@"; fi
+    # HOME/XDG isolation does not isolate login accounts or macOS preferences.
+    # Keep both out of hosted Linux/macOS application installs.
+    if [[ $mode == apps ]]; then set -- --skip user,macos-defaults "$@"; fi
     if ! run_installer "$@" >"$fixture/install.log" 2>&1; then
         cat "$fixture/install.log" >&2
         fail "installer failed in $fixture"
@@ -130,6 +130,7 @@ apply() {
 assert_applied() {
     mise -C "$repo" dot status --missing
     mise -C "$repo" bootstrap files status --missing
+    mise -C "$repo" bootstrap mise-shell-activate status --missing
 }
 
 mode_of() {
@@ -176,11 +177,11 @@ fresh_and_local_state() (
     fi
     pass '1 fresh unattended install, default identity, unchanged global tools'
 
-    for path in .config/nvim/init.lua .config/fish/conf.d/mise-activate.fish; do
+    for path in .config/nvim/init.lua .config/fish/conf.d/00-tide-vars.fish; do
         [[ -L $HOME/$path && $HOME/$path -ef $repo/home/$path ]] || fail "wrong normalized source link: $path"
     done
     [[ -x $HOME/.config/agents/skills/nerd-fonts/tools/nerd-fonts-query.sh ]] || fail 'Nerd Fonts helper is not executable'
-    for path in .pi .pi/agent .omp/agent; do
+    for path in .pi .pi/agent .omp/agent .ssh; do
         [[ -d $HOME/$path && ! -L $HOME/$path ]] || fail "not a real private directory: $path"
         assert_eq "$(mode_of "$HOME/$path")" 700 "$path mode"
     done
@@ -195,6 +196,8 @@ fresh_and_local_state() (
         assert_eq "$(mode_of "$HOME/$path")" 644 "$path mode"
     done
     assert_absent "$HOME/.config/nvim/.neoconf.json"
+    assert_regular "$HOME/.config/fish/config.fish"
+    assert_absent "$HOME/.config/fish/conf.d/mise-activate.fish"
     unexpected=$(find "$HOME" \( -name '*.tera' -o -name '.chezmoi*' -o -name '.chezmoiroot' \) -print)
     [[ -z $unexpected ]] || fail "deployed template/control sources: $unexpected"
     pass '2 normalized links, mutable copies, permissions, inactive sources'
@@ -225,11 +228,16 @@ fresh_and_local_state() (
     printf 'fixture session\n' >"$HOME/.pi/agent/sessions/smoke.txt"
     printf '# fixture generated function\n' >"$HOME/.config/fish/functions/smoke-generated.fish"
     printf '%s\n' '-- fixture unmanaged Lua' >"$HOME/.config/nvim/lua/smoke-unmanaged.lua"
+    printf 'fixture private key sentinel\n' >"$HOME/.ssh/smoke-key"
+    chmod 755 "$HOME/.ssh"
     apply
     assert_text "$HOME/.pi/agent/auth.json" 'fixture auth'
     assert_text "$HOME/.pi/agent/sessions/smoke.txt" 'fixture session'
     assert_text "$HOME/.config/fish/functions/smoke-generated.fish" '# fixture generated function'
     assert_text "$HOME/.config/nvim/lua/smoke-unmanaged.lua" '-- fixture unmanaged Lua'
+    assert_text "$HOME/.ssh/smoke-key" 'fixture private key sentinel'
+    assert_absent "$repo/home/.ssh/smoke-key"
+    assert_eq "$(mode_of "$HOME/.ssh")" 700 '.ssh mode restored without changing contents'
     for path in .pi/agent/auth.json .pi/agent/sessions/smoke.txt .config/fish/functions/smoke-generated.fish .config/nvim/lua/smoke-unmanaged.lua; do
         assert_absent "$repo/home/$path"
     done
@@ -250,7 +258,7 @@ dry_run() (
     assert_contains "$fixture/dry-run.log" home
     assert_contains "$fixture/dry-run.log" 'agent-links.sh check'
     assert_contains "$fixture/dry-run.log" 'agent-links.sh apply'
-    for path in .gitconfig .config/jj .config/nvim .config/fish .config/agents .pi .omp; do
+    for path in .gitconfig .config/jj .config/nvim .config/fish .config/agents .pi .omp .ssh; do
         assert_absent "$HOME/$path"
     done
     assert_absent "$MISE_STATE_DIR/vars.toml"
@@ -265,7 +273,7 @@ dry_run() (
         assert_eq "$?" 1 'native missing-status exit code'
     fi
     assert_contains "$fixture/missing.status" missing
-    for path in .gitconfig .config/jj .config/nvim .config/fish .config/agents .pi .omp; do
+    for path in .gitconfig .config/jj .config/nvim .config/fish .config/agents .pi .omp .ssh; do
         assert_absent "$HOME/$path"
     done
     assert_absent "$MISE_STATE_DIR/vars.toml"
@@ -377,49 +385,45 @@ fish_activation() (
     use_fixture fish-activation
     mkdir -p "$HOME/.local/bin" "$HOME/.config/fish/conf.d" "$fixture/outside"
     cp "$shared_bin/mise" "$HOME/.local/bin/mise"
-    cp "$repo/home/.config/fish/conf.d/mise-activate.fish" "$HOME/.config/fish/conf.d/mise-activate.fish"
-    assert_absent "$MISE_CONFIG_DIR/config.toml"
+    # Simulate the previous managed hook so real pruning must retire it.
+    printf 'set -gx DOTFILES_OLD_ACTIVATION loaded\n' >"$repo/home/.config/fish/conf.d/mise-activate.fish"
+    apply
+    [[ -L $HOME/.config/fish/conf.d/mise-activate.fish ]] || fail 'legacy hook not recorded'
+    rm "$repo/home/.config/fish/conf.d/mise-activate.fish"
+    printf 'set -gx DOTFILES_LOCAL_STARTUP preserved\n' >>"$HOME/.config/fish/config.fish"
+    apply
+    assert_absent "$HOME/.config/fish/conf.d/mise-activate.fish"
+    cp "$HOME/.config/fish/config.fish" "$fixture/startup.expected"
+    apply
+    cmp "$fixture/startup.expected" "$HOME/.config/fish/config.fish"
+    assert_applied
+    # Native shims activation adds an existing directory. The tools phase normally
+    # creates it; configuration-only fixtures deliberately install no tools.
+    mkdir -p "$MISE_DATA_DIR/shims"
+    # Read the deployed global fragment, not inherited project environment.
+    unset MISE_GLOBAL_CONFIG_FILE
     cd "$fixture/outside"
-    PATH=/usr/bin:/bin "$fish_bin" --no-config --interactive --command '
-        command -q mise; and exit 1
-        source "$HOME/.config/fish/conf.d/mise-activate.fish"; or exit 1
+    PATH=/usr/bin:/bin "$fish_bin" --interactive --command '
         test "$MISE_SHELL" = fish; or exit 1
         functions -q mise; or exit 1
         functions -q __mise_env_eval; or exit 1
         test (command -s mise) = "$HOME/.local/bin/mise"; or exit 1
-        set -l wrapper_before (functions mise | string collect)
-        set -l hook_before (functions __mise_env_eval | string collect)
-        source "$HOME/.config/fish/conf.d/mise-activate.fish"; or exit 1
-        test "$MISE_SHELL" = fish; or exit 1
-        functions -q mise; or exit 1
-        functions -q __mise_env_eval; or exit 1
-        test (command -s mise) = "$HOME/.local/bin/mise"; or exit 1
-        test "$wrapper_before" = (functions mise | string collect); or exit 1
-        test "$hook_before" = (functions __mise_env_eval | string collect); or exit 1
+        test "$EDITOR" = nvim; or exit 1
+        test "$VISUAL" = nvim; or exit 1
+        test "$DOTFILES_LOCAL_STARTUP" = preserved; or exit 1
+        set -q DOTFILES_OLD_ACTIVATION; and exit 1
         mise --version >/dev/null; or exit 1
     '
-    PATH=/usr/bin:/bin "$fish_bin" --no-config --command '
-        source "$HOME/.config/fish/conf.d/mise-activate.fish"; or exit 1
+    PATH=/usr/bin:/bin "$fish_bin" --command '
         functions -q mise; and exit 1
         functions -q __mise_env_eval; and exit 1
-        set -q MISE_SHELL; and exit 1
-        exit 0
+        contains -- "$MISE_DATA_DIR/shims" $PATH; or exit 1
+        test (command -s mise) = "$HOME/.local/bin/mise"; or exit 1
+        test "$DOTFILES_LOCAL_STARTUP" = preserved; or exit 1
+        set -q DOTFILES_OLD_ACTIVATION; and exit 1
+        mise --version >/dev/null; or exit 1
     '
-
-    use_fixture fish-without-mise
-    mkdir -p "$HOME/.config/fish/conf.d" "$fixture/outside"
-    cp "$repo/home/.config/fish/conf.d/mise-activate.fish" "$HOME/.config/fish/conf.d/mise-activate.fish"
-    assert_absent "$HOME/.local/bin/mise"
-    cd "$fixture/outside"
-    PATH=/usr/bin:/bin "$fish_bin" --no-config --interactive --command '
-        command -q mise; and exit 1
-        source "$HOME/.config/fish/conf.d/mise-activate.fish"; or exit 1
-        functions -q mise; and exit 1
-        functions -q __mise_env_eval; and exit 1
-        set -q MISE_SHELL; and exit 1
-        exit 0
-    '
-    pass '10 real Fish fallback activation, re-source idempotence, noninteractive/no-mise safety'
+    pass '10 native Fish interactive activation/noninteractive shims, global editors, legacy pruning and local startup preservation'
 )
 
 # Application scenarios share this fixture engine, but use native system packages
@@ -476,7 +480,12 @@ apps() (
     done
     assert_contains "$fixture/preview.log" '0.12.6'
     assert_contains "$fixture/preview.log" 'login shell'
-    for path in .config/nvim .config/fish .config/tmux .pi .omp .local/share/dotfiles/fisher \
+    if [[ $platform == macos ]]; then
+        for key in KeyRepeat InitialKeyRepeat ApplePressAndHoldEnabled AppleShowAllFiles ShowPathbar; do
+            assert_contains "$fixture/preview.log" "$key"
+        done
+    fi
+    for path in .config/nvim .config/fish .config/tmux .pi .omp .ssh .local/share/dotfiles/fisher \
         .local/share/nvim/lazy .local/share/mise/installs; do
         assert_absent "$HOME/$path"
     done
@@ -575,7 +584,7 @@ apps() (
     cp "$repo/home/.config/fish/fish_plugins" "$fixture/plugins.expected"
     sed 's/ilancosman\/tide@.*/ilancosman\/tide@0000000000000000000000000000000000000000/' \
         "$fixture/plugins.expected" >"$repo/home/.config/fish/fish_plugins"
-    run_installer --only files,dotfiles >"$fixture/invalid-deploy.log" 2>&1
+    run_installer --only files,dotfiles,mise-shell-activate >"$fixture/invalid-deploy.log" 2>&1
     cp "$HOME/.config/fish/fish_plugins" "$fixture/invalid.expected"
     if mise -C "$repo" bootstrap --only task --yes >"$fixture/failed-fetch.log" 2>&1; then
         fail 'invalid Tide revision succeeded'
@@ -587,7 +596,7 @@ apps() (
     cmp "$fixture/source.without-manifest" "$fixture/source.failed"
     if grep -F bootstrap-tmux.sh "$fixture/failed-fetch.log"; then fail 'task continued after Fisher failure'; fi
     cp "$fixture/plugins.expected" "$repo/home/.config/fish/fish_plugins"
-    run_installer --only files,dotfiles >"$fixture/recover-deploy.log" 2>&1
+    run_installer --only files,dotfiles,mise-shell-activate >"$fixture/recover-deploy.log" 2>&1
     mise -C "$repo" bootstrap --only task --yes >"$fixture/recover.log" 2>&1 || { cat "$fixture/recover.log"; fail 'Fisher recovery'; }
     source_snapshot >"$fixture/source.actual"
     cmp "$fixture/source.expected" "$fixture/source.actual"

@@ -14,7 +14,7 @@ for parent in "$HOME/.pi" "$HOME/.pi/agent" "$HOME/.omp" "$HOME/.omp/agent"; do
     exit 1
   fi
   if [ "$action" = apply ] && [ ! -d "$parent" ]; then
-    echo "Missing agent directory: $parent; run bootstrap with --only files,dotfiles." >&2
+    echo "Missing agent directory: $parent; run bootstrap with --only files,dotfiles,mise-shell-activate." >&2
     exit 1
   fi
 done

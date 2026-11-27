@@ -41,14 +41,14 @@ Copy/template apply overwrites destination edits; capture intentional copy edits
 ## Literal mappings and invariants
 
 - `~/.config/nvim/init.lua` -> `home/.config/nvim/init.lua` (link).
-- `~/.config/fish/conf.d/mise-activate.fish` -> `home/.config/fish/conf.d/mise-activate.fish` (link).
+- `~/.config/fish/config.fish` keeps local content around a native PATH line and `fish = "auto"` activation block; prune the old managed `conf.d/mise-activate.fish` hook.
 - `~/.pi/agent/settings.json` -> `home/.pi/agent/settings.json` (copy, `0600`).
 - `~/.omp/agent/config.yml` -> `home/.omp/agent/config.yml` (copy, `0600`).
 - `~/.gitconfig` -> `home/.gitconfig.tera`; `~/.config/jj/config.toml` -> `home/.config/jj/config.toml.tera` (rendered templates).
-- `.pi`, `.pi/agent`, and `.omp/agent` remain real `0700` directories declared in `mise.toml`. No filename permission modifiers or whole-agent-directory links.
+- `.pi`, `.pi/agent`, `.omp/agent`, and `.ssh` remain real `0700` directories declared in `mise.toml`. Preserve SSH contents; never capture keys. No filename permission modifiers or whole-agent-directory links.
 - Pi/omp agent `skills` and `AGENTS.md` links contain literal `../../.config/agents/skills` and `../../.config/agents/AGENTS.md`. They resolve in the destination home and may dangle; preserve shared instruction sources, do not invent placeholders, and reject non-symlink conflicts.
 - Keep `.config/nvim/.neoconf.json` inactive and raw templates/control files undeployed. Managed-only pruning preserves unrelated target files.
-- Fish is the only managed interactive shell. Preserve interactive-only mise activation; pinned Fisher/Tide installation belongs to bootstrap, never shell startup. Do not restore Windows, WSL wrappers, WezTerm, Zsh, or fsh; do not delete existing live legacy files.
+- Fish is the only managed interactive shell. Use native interactive activation/noninteractive shims without a second hook; pinned Fisher/Tide installation belongs to bootstrap, never shell startup. The global mise fragment sets `EDITOR`/`VISUAL` to `nvim`. Do not restore Windows, WSL wrappers, WezTerm, Zsh, or fsh; do not delete existing live legacy files.
 
 ## Deployment safety
 
@@ -56,11 +56,11 @@ Never capture runtime/secrets: generated plugin files, manager checkouts, Fish u
 
 Use `./install.sh --dry-run` for preview; it may install mise and record trust but must not deploy targets or save prompted identity. Inspect templates separately with native status/diff.
 
-Do not run `./install.sh` or other live-home apply without explicit authorization. Normal bootstrap runs packages → repos → dotfiles → Fish login shell → tools → application task. Configuration-only deployment is `./install.sh --only files,dotfiles`; `./install.sh --skip user` omits account changes; `mise bootstrap --only task` reruns apps after native provisioning/deployment. Login-shell setup may need sudo/chsh authentication even with `--yes`; it affects new sessions and is not rolled back if later setup fails. First live cutover requires separate durable backups and deliberate handling of conflicting chezmoi regular files, even if contents match. Never implicitly force: `--force-dotfiles` makes no durable backup.
+Do not run `./install.sh` or other live-home apply without explicit authorization. Normal bootstrap runs packages → repos → dotfiles → Fish activation/macOS preferences → Fish login shell → tools → application task. Configuration-only deployment is `./install.sh --only files,dotfiles,mise-shell-activate`; `./install.sh --skip user,macos-defaults` omits account/preference changes; `mise bootstrap --only task` reruns apps after native provisioning/deployment. Login-shell setup may need sudo/chsh authentication even with `--yes`; it affects new sessions and is not rolled back if later setup fails. Native macOS keyboard/Finder defaults do not restart apps or undo removed declarations. First live cutover requires separate durable backups and deliberate handling of conflicting chezmoi regular files, even if contents match. Never implicitly force: `--force-dotfiles` makes no durable backup.
 
-Remote bootstrap: `mise bootstrap --from <repository-url> --from-dir <persistent-checkout> --prune-dotfiles`; add `--prompt-vars` only deliberately. Keep the source checkout for deployed links. The tools-only fragment is also global without replacing `config.toml`; native merged declarations mean full bootstrap may install unrelated declared missing global tools. Do not adopt history.
+Remote bootstrap: `mise bootstrap --from <repository-url> --from-dir <persistent-checkout> --prune-dotfiles`; add `--prompt-vars` only deliberately. Keep the source checkout for deployed links. The shared tool/environment fragment is also global without replacing `config.toml`; native merged declarations mean full bootstrap may install unrelated declared missing global tools. Do not adopt history.
 
-Full setup needs native package privileges/provider and macOS CLT. Bootstrap installs pinned Fish/locked Neovim plugins, Mason tools/parsers and missing TPM plugins with a private tmux server. No live reload, plugin cleanup, source lock writes, GUI/font/auth/service setup. Task/hooks run whenever their phases run; partial runtime failures are not transactional. CI separates configuration and real application fixtures, with real full application installs skipping `user`: HOME/XDG isolation does not isolate the account or `/etc/shells`. Test actual account changes only in disposable containers.
+Full setup needs native package privileges/provider and macOS CLT. Bootstrap installs pinned Fish/locked Neovim plugins, Mason tools/parsers and missing TPM plugins with a private tmux server. No live reload, plugin cleanup, source lock writes, GUI/font/auth/service setup. Task/hooks run whenever their phases run; partial runtime failures are not transactional. CI separates configuration and real application fixtures, with real full application installs skipping `user,macos-defaults`: HOME/XDG isolation does not safely isolate the account, `/etc/shells`, or macOS preferences. Test actual account changes only in disposable containers.
 
 ## Atomic Jujutsu workflow
 

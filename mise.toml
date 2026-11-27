@@ -31,6 +31,18 @@ cxx-toolchain = { version = "latest", os = "linux", names = { apt = "build-essen
 [bootstrap.user]
 login_shell = "fish"
 
+[bootstrap.mise_shell_activate]
+fish = "auto"
+
+[bootstrap.settings.macos.keyboard]
+key_repeat = 2
+initial_key_repeat = 15
+press_and_hold = false
+
+[bootstrap.settings.macos.finder]
+show_all_files = true
+show_pathbar = true
+
 [bootstrap.repos."{{ xdg_data_home }}/dotfiles/fisher"]
 url = "https://github.com/jorgebucaran/fisher.git"
 ref = "a04308be92daa6cfecdbb0ca58b1e8508664cff2"
@@ -54,6 +66,13 @@ os = "unix"
 [bootstrap.directories."~/.omp/agent"]
 mode = "0700"
 os = "unix"
+
+[bootstrap.directories."~/.ssh"]
+mode = "0700"
+os = "unix"
+
+[dotfiles]
+"~/.config/fish/config.fish/local-bin" = { line = 'fish_add_path --path "$HOME/.local/bin"', position = "prepend" }
 
 [dotfile_groups.home]
 root = "home"
