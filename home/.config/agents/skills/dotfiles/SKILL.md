@@ -48,17 +48,19 @@ Copy/template apply overwrites destination edits; capture intentional copy edits
 - `.pi`, `.pi/agent`, and `.omp/agent` remain real `0700` directories declared in `mise.toml`. No filename permission modifiers or whole-agent-directory links.
 - Pi/omp agent `skills` and `AGENTS.md` links contain literal `../../.config/agents/skills` and `../../.config/agents/AGENTS.md`. They resolve in the destination home and may dangle; preserve shared instruction sources, do not invent placeholders, and reject non-symlink conflicts.
 - Keep `.config/nvim/.neoconf.json` inactive and raw templates/control files undeployed. Managed-only pruning preserves unrelated target files.
-- Fish is the only managed interactive shell. Preserve interactive-only mise activation and Fisher's opt-in plugin installation. Do not restore Windows, WSL wrappers, WezTerm, Zsh, or fsh; do not delete existing live legacy files.
+- Fish is the only managed interactive shell. Preserve interactive-only mise activation; pinned Fisher/Tide installation belongs to bootstrap, never shell startup. Do not restore Windows, WSL wrappers, WezTerm, Zsh, or fsh; do not delete existing live legacy files.
 
 ## Deployment safety
 
-Never capture runtime/secrets: Pi/omp auth files, sessions, caches, `git/`, `npm/`, credentials, tokens, or machine state. Inspect individual targets, not whole runtime directories.
+Never capture runtime/secrets: generated plugin files, manager checkouts, Fish universal variables, Pi/omp auth files, sessions, caches, `git/`, `npm/`, credentials, tokens, or machine state. Inspect individual targets, not whole runtime directories.
 
 Use `./install.sh --dry-run` for preview; it may install mise and record trust but must not deploy targets or save prompted identity. Inspect templates separately with native status/diff.
 
-Do not run `./install.sh` or other live-home apply without explicit authorization. Fresh bootstrap requires both `files,dotfiles` phases. First live cutover requires separate durable backups and deliberate handling of conflicting chezmoi regular files, even if contents match. Never implicitly force: `--force-dotfiles` makes no durable backup. This migration does not authorize live cutover.
+Do not run `./install.sh` or other live-home apply without explicit authorization. Normal bootstrap runs packages → repos → dotfiles → tools → application task. Configuration-only deployment is `./install.sh --only files,dotfiles`; `mise bootstrap --only task` reruns apps after native provisioning/deployment. First live cutover requires separate durable backups and deliberate handling of conflicting chezmoi regular files, even if contents match. Never implicitly force: `--force-dotfiles` makes no durable backup.
 
-Remote bootstrap: `mise bootstrap --from <repository-url> --from-dir <persistent-checkout> --only files,dotfiles --prune-dotfiles`; add `--prompt-vars` only deliberately. Keep the source checkout for deployed links. Do not adopt history, replace global mise config, install unrelated tools, or change the login shell.
+Remote bootstrap: `mise bootstrap --from <repository-url> --from-dir <persistent-checkout> --prune-dotfiles`; add `--prompt-vars` only deliberately. Keep the source checkout for deployed links. The tools-only fragment is also global without replacing `config.toml`; native merged declarations mean full bootstrap may install unrelated declared missing global tools. Do not adopt history or change the login shell.
+
+Full setup needs native package privileges/provider and macOS CLT. Bootstrap installs pinned Fish/locked Neovim plugins, Mason tools/parsers and missing TPM plugins with a private tmux server. No live reload, plugin cleanup, source lock writes, GUI/font/auth/service setup. Task/hooks run whenever their phases run; partial runtime failures are not transactional. CI separates `bash tests/bootstrap.sh dotfiles` and real `apps` fixtures.
 
 ## Atomic Jujutsu workflow
 

@@ -50,17 +50,19 @@ Copy/template apply overwrites destination edits. Capture intentional copy edits
 - Pi/omp agent `skills` and `AGENTS.md` links contain literally `../../.config/agents/skills` and `../../.config/agents/AGENTS.md`. They resolve within the destination home; dangling referents are valid. Reject regular-file/directory conflicts and preserve the existing shared instructions rather than creating placeholders.
 - Keep `.config/nvim/.neoconf.json` inactive; do not deploy raw `.tera` or retired control files.
 - Preserve target-only files. Pruning removes only recorded obsolete managed files, not unmanaged leaves.
-- Fish is the sole managed interactive shell. Preserve interactive-only mise activation and Fisher's opt-in installation. Windows, WSL-specific wrappers, WezTerm, Zsh, and fsh are retired; do not recreate them or delete live legacy state.
+- Fish is the sole managed interactive shell. Preserve interactive-only mise activation; bootstrap owns pinned Fisher/Tide installation, never shell startup. Windows, WSL-specific wrappers, WezTerm, Zsh, and fsh are retired; do not recreate them or delete live legacy state.
 
 ## Safety and deployment
 
-Never commit credentials, tokens, auth files, sessions, caches, Pi/omp `git/` or `npm/` runtime directories, or machine-specific state. Capture only inspected individual managed targets, never broad home/runtime trees.
+Never commit credentials, tokens, auth files, sessions, caches, generated plugin files, manager checkouts, Fish universal variables, Pi/omp `git/` or `npm/` runtime directories, or machine-specific state. Capture only inspected individual managed targets, never broad home/runtime trees.
 
 `./install.sh --dry-run` previews bootstrap; it may install mise and record trust but must not deploy targets or save prompted identity. Native status/diff provides rendered template inspection separately.
 
-**Live-home deployment requires explicit authorization in this conversation.** `./install.sh` applies source to home; fresh deployment requires both `files,dotfiles` phases. Before first live cutover, separately back up and deliberately move aside conflicting chezmoi regular files, even when contents match. Never add implicit `--force-dotfiles`: force makes no durable backup. No live cutover is part of this migration.
+**Live-home deployment requires explicit authorization in this conversation.** `./install.sh` runs native packages → repos → dotfiles → tools → application task. Configuration-only deployment is `./install.sh --only files,dotfiles`; `mise bootstrap --only task` reruns application setup after provisioning/deployment. Before first live cutover, separately back up and deliberately move aside conflicting chezmoi regular files, even when contents match. Never add implicit `--force-dotfiles`: force makes no durable backup.
 
-Remote deployment uses `mise bootstrap --from <repository-url> --from-dir <persistent-checkout> --only files,dotfiles --prune-dotfiles`, optionally `--prompt-vars`. Keep the checkout for symlink referents. Do not adopt history, replace global mise configuration, install unrelated tools, or change the login shell.
+Remote deployment uses `mise bootstrap --from <repository-url> --from-dir <persistent-checkout> --prune-dotfiles`, optionally `--prompt-vars`. Keep the checkout for symlink referents. The tools-only global fragment preserves global `config.toml`; native global/project declarations merge, so full bootstrap can install unrelated declared missing global tools. Do not adopt history or change the login shell.
+
+Full setup needs native package privileges/provider and macOS CLT. It installs pinned Fish/locked Neovim plugins, Mason tools/parsers and missing TPM plugins through a private tmux server; no live reload, cleanup, source lock writes, GUI/font/auth/service setup. Task/hooks rerun with their phases; plugin failure is not a full runtime rollback. CI separates `bash tests/bootstrap.sh dotfiles` from real `apps` fixtures.
 
 Destructive VCS actions, shared-history rewrites, and out-of-scope deletions require explicit authorization. If recovery is necessary, inspect `jj op log` and explain impact before `jj undo` or `jj op restore <op-id>`; do not overwrite unrelated user work.
 

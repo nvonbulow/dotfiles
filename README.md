@@ -11,14 +11,25 @@ From a persistent checkout:
 ./install.sh
 ```
 
-The installer locates mise or installs the pinned baseline, rejects older versions, trusts only this repository's `mise.toml`, and runs bootstrap's `files,dotfiles` phases with managed-only pruning. It does not install unrelated global tools or change your login shell. Noninteractive runs use default identity without prompting; interactive real runs prompt for identity. Preview may install mise and record trust, but does not deploy targets or save prompted identity.
+The installer locates mise or installs the pinned baseline, rejects older versions, trusts only this repository's `mise.toml`, and runs the complete native bootstrap lifecycle with managed-only dotfile pruning: packages → repositories → dotfiles → tools → application task. Noninteractive runs use default identity without prompting; interactive real runs prompt for identity. Preview may install mise and record trust, but does not deploy targets, install application dependencies, execute the task, or save prompted identity.
+
+```sh
+./install.sh --only files,dotfiles  # configuration only
+mise bootstrap --only task        # rerun apps after native provisioning/deployment
+```
+
+Full setup requires a supported native package provider and root/sudo access for missing packages; macOS also requires Apple Command Line Tools (`xcode-select --install`). The automated macOS target is Apple Silicon. No alternate package manager, full Xcode, GUI apps, fonts, login-shell change, authentication, or services are installed. Fish must be >=3.6; upgrade an older installed Fish through your native provider before rerunning.
+
+The tools-only `home/.config/mise/conf.d/dotfiles-tools.toml` is included by the project and linked globally, making Neovim, tmux, Tree-sitter CLI, JJ, ripgrep, fd, Node and Python available outside the checkout. It does not replace your global `config.toml`; normal mise overrides still apply. Full bootstrap merges global/project declarations, so unrelated missing global tools may also be installed.
+
+The bootstrap task installs pinned Fisher/Tide, missing TPM plugins on a private tmux socket, locked Neovim plugins, Mason tools and all declared Tree-sitter parsers. Xcode-specific tooling is conditional on working full Xcode. It never reloads live tmux sessions, cleans plugins, or updates source lockfiles. Task/hooks run on every selected phase; repeat runs preserve unmanaged runtime state. Fisher failures restore the desired manifest, not all partially changed runtime files. Native `--upgrade` does not update these arbitrary plugin commands.
 
 **Do not perform a live-home cutover without explicit authorization.** First separately back up conflicting regular files left by chezmoi and move them aside deliberately. Matching contents still conflict with symlink deployment. The installer never adds `--force-dotfiles`; force is destructive and makes no durable backup. Copy/template apply overwrites destination edits, so inspect and capture intentional changes first.
 
 For remote bootstrap, supply your repository URL and a persistent checkout location:
 
 ```sh
-mise bootstrap --from <repository-url> --from-dir <persistent-checkout> --only files,dotfiles --prune-dotfiles
+mise bootstrap --from <repository-url> --from-dir <persistent-checkout> --prune-dotfiles
 ```
 
 Add `--prompt-vars` only when desired. Keep that checkout available: deployed symlinks depend on it. Do not use history adoption or replace the user's global mise configuration.
@@ -33,7 +44,7 @@ Add `--prompt-vars` only when desired. Keep that checkout available: deployed sy
 - Four agent links point literally to `../../.config/agents/skills` or `../../.config/agents/AGENTS.md` from the Pi/omp agent directories. They resolve within the destination home, permit missing referents, and reject non-symlink conflicts. Do not replace the shared instructions with a placeholder.
 - `.config/nvim/.neoconf.json` stays inactive. Templates and retired chezmoi control files are not deployed as literal files. Runtime files, credentials, sessions, caches, and local overrides are not capture inputs.
 - Managed-only pruning removes recorded obsolete managed leaves, not unmanaged files. Retired integrations already present in a home are left alone.
-- Fish's `conf.d/mise-activate.fish` activates mise only interactively, without changing Fisher's opt-in plugin-install workflow.
+- Fish's `conf.d/mise-activate.fish` activates mise only interactively. Plugin installation is explicit in the bootstrap task, never downloaded during shell startup.
 
 Identity defaults are `nvonbulow` / `nick@nvonbulow.com`. Set native overrides from the checkout:
 
@@ -61,11 +72,13 @@ jj status
 jj diff
 ```
 
-Use Git status/diff instead when explicitly requested. Source VCS shows linked-target edits that native deployment status may already consider applied. Fresh deployment needs both bootstrap phases, not just `mise dot apply`.
+Use Git status/diff instead when explicitly requested. Source VCS shows linked-target edits that native deployment status may already consider applied. Configuration-only deployment needs both `files,dotfiles` phases, not just `mise dot apply`.
 
-CI runs `bash tests/bootstrap.sh` in isolated Linux and native macOS fixtures, covering deployment, conflicts, privacy, pruning, identity, and real Fish activation without applying to a user's home.
+CI runs `bash tests/bootstrap.sh dotfiles` for deployment, conflicts, privacy, pruning, identity and controlled Fish activation, plus `bash tests/bootstrap.sh apps` for the real package/repository/tool/plugin lifecycle. Both use disposable Linux and native macOS homes/checkouts, never the operator's home. Generated plugin files, manager checkouts, universal variables and caches are runtime state, not capture inputs.
 
-Migration verification: all ten smoke scenarios passed in Linux Docker/OrbStack, including real Fish activation. An authorized macOS live cutover also passed deployment status, link/copy shape, private permission, and identity checks. The full native macOS fixture suite remains a CI check.
+Verified locally on Linux arm64: all ten configuration scenarios and all eight application lifecycle scenarios pass, including fresh preview/install, global tool selection, repeat preservation, inherited tmux isolation and real fetch/conflict recovery. Native macOS coverage is configured in CI but has not been run for this change. No full bootstrap was applied to the operator's live home.
+
+Fish setup uses an empty temporary startup tree linked to the real universal-variable store: `fish --no-config` disables persistence and user-function loading, so it cannot install persistent Fisher/Tide state. Short temporary paths also work around pinned Fisher/LuaSnip build quoting limitations without changing managed sources at runtime. The existing Neovim navigator spec now has an explicit lock entry; bootstrap continues to reject unlocked plugins.
 
 ## License
 

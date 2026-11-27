@@ -4,11 +4,14 @@ set -euo pipefail
 # Re-exec without inherited mise/Git selection, activation state, credentials, or
 # user PATH entries. Nothing below reads the invoking user's home configuration.
 script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+mode=${1:-dotfiles}
+case "$mode" in dotfiles|apps) ;; *) echo 'usage: bootstrap.sh [dotfiles|apps]' >&2; exit 2 ;; esac
+[[ $# -le 1 ]] || { echo 'usage: bootstrap.sh [dotfiles|apps]' >&2; exit 2; }
 if [[ ${BOOTSTRAP_SMOKE_ISOLATED:-} != 1 ]]; then
     exec /usr/bin/env -i \
         PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin \
         BOOTSTRAP_SMOKE_ISOLATED=1 \
-        /bin/bash "$script_dir/bootstrap.sh"
+        /bin/bash "$script_dir/bootstrap.sh" "$mode"
 fi
 source_repo=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
 work=$(mktemp -d '/tmp/dotfiles smoke.XXXXXX')
@@ -20,7 +23,7 @@ pass() { printf 'ok %s\n' "$*"; }
 assert_eq() { [[ $1 == "$2" ]] || fail "${3:-value}: expected [$2], got [$1]"; }
 assert_absent() { [[ ! -e $1 && ! -L $1 ]] || fail "unexpected path: $1"; }
 assert_regular() { [[ -f $1 && ! -L $1 ]] || fail "not a regular copy: $1"; }
-assert_contains() { grep -F -- "$2" "$1" >/dev/null || fail "$1 does not contain: $2"; }
+assert_contains() { grep -F -- "$2" "$1" >/dev/null || { cat "$1" >&2; fail "$1 does not contain: $2"; }; }
 assert_text() { assert_eq "$(cat -- "$1")" "$2" "$1"; }
 assert_no_templates() {
     if grep -E '\{\{|\{%|\.git(Name|Email)|\.chezmoi' "$@"; then
@@ -33,8 +36,11 @@ case $(uname -s) in
     Darwin) platform=macos ;;
     *) fail 'smoke tests support only Linux and macOS' ;;
 esac
-fish_bin=$(command -v fish) || fail 'install Fish before running the smoke tests'
-[[ $fish_bin == /* ]] || fail 'Fish must resolve to an absolute executable'
+system_path=$PATH
+if [[ $mode == dotfiles ]]; then
+    fish_bin=$(command -v fish) || fail 'install Fish before running the smoke tests'
+    [[ $fish_bin == /* ]] || fail 'Fish must resolve to an absolute executable'
+fi
 command -v git >/dev/null || fail 'install Git before running the smoke tests'
 command -v curl >/dev/null || fail 'install curl before running the smoke tests'
 
@@ -53,7 +59,7 @@ for name in awk basename bash cat chmod chown cmp cp curl cut date dirname env f
         ln -s "$resolved" "$tools/$name"
     fi
 done
-export PATH="$tools"
+if [[ $mode == dotfiles ]]; then export PATH="$tools"; fi
 
 use_fixture() {
     fixture="$work/$1"
@@ -73,6 +79,7 @@ use_fixture() {
     export MISE_GLOBAL_CONFIG_FILE="$MISE_CONFIG_DIR/config.toml"
     export MISE_GLOBAL_CONFIG_ROOT="$HOME"
     export MISE_SYSTEM_CONFIG_FILE="$fixture/nonexistent-system.toml"
+    if [[ $mode == apps ]]; then unset MISE_GLOBAL_CONFIG_FILE; fi
     export MISE_CEILING_PATHS="$fixture"
     export TMPDIR="$fixture/tmp"
     export GIT_CONFIG_NOSYSTEM=1
@@ -81,7 +88,11 @@ use_fixture() {
     export GIT_TERMINAL_PROMPT=0
     export TERM=xterm-256color
     export NO_COLOR=1
-    export PATH="$shared_bin:$tools"
+    if [[ $mode == apps ]]; then
+        export PATH="$shared_bin:$system_path"
+    else
+        export PATH="$shared_bin:$tools"
+    fi
     mkdir -p "$HOME" "$TMPDIR" "$MISE_CONFIG_DIR" "$MISE_DATA_DIR" \
         "$MISE_CACHE_DIR" "$MISE_STATE_DIR" "$MISE_SYSTEM_CONFIG_DIR" "$repo"
     # Exclude personal mise overrides as well as VCS metadata: defaults must not
@@ -97,7 +108,11 @@ use_fixture() {
 
 run_installer() (
     cd "$repo"
-    ./install.sh "$@" </dev/null
+    if [[ $mode == dotfiles ]]; then
+        ./install.sh --only files,dotfiles "$@" </dev/null
+    else
+        ./install.sh "$@" </dev/null
+    fi
 )
 
 apply() {
@@ -402,11 +417,209 @@ fish_activation() (
     pass '10 real Fish fallback activation, re-source idempotence, noninteractive/no-mise safety'
 )
 
-fresh_and_local_state
-dry_run
-identity_overrides
-safe_conflicts
-managed_pruning
-retired_integrations
-fish_activation
-printf 'All isolated bootstrap scenarios passed (%s).\n' "$platform"
+# Application scenarios share this fixture engine, but use native system packages
+# and real plugin/tool installers rather than the configuration-only PATH.
+app_fixture() {
+    use_fixture "$1"
+    printf '[env]\nDOTFILES_SMOKE_SENTINEL = "unchanged"\n' >"$MISE_CONFIG_DIR/config.toml"
+    cp "$MISE_CONFIG_DIR/config.toml" "$fixture/global.expected"
+}
+
+assert_config_isolated() {
+    mise -C "$repo" trust "$repo/mise.toml"
+    mise -C "$repo" config ls --json >"$fixture/configs.json"
+    assert_contains "$fixture/configs.json" "$repo/mise.toml"
+    while IFS= read -r path; do
+        case "$path" in "$fixture"/*) ;; *) fail "config outside fixture: $path" ;; esac
+    done < <(sed -n 's/.*"path": *"\([^"]*\)".*/\1/p' "$fixture/configs.json")
+}
+
+app_exec() { mise -C "$repo" exec -- "$@"; }
+
+source_snapshot() (
+    cd "$repo"
+    find home -type f -exec shasum {} \; | LC_ALL=C sort
+)
+
+plugin_heads() {
+    find "$XDG_DATA_HOME/nvim/lazy" "$HOME/.config/tmux/plugins" "$XDG_DATA_HOME/dotfiles/fisher" \
+        -name .git -type d -prune -print | LC_ALL=C sort |
+    while IFS= read -r path; do
+        printf '%s %s\n' "$(git -C "${path%/.git}" rev-parse HEAD)" "${path%/.git}"
+    done
+}
+
+apps() (
+    app_fixture apps-preview
+    # Bootstrap the shared test binary before reading native config/status.
+    curl -fsSL https://mise.run -o "$TMPDIR/mise-installer"
+    MISE_VERSION=v2026.11.8 MISE_INSTALL_PATH="$shared_bin/mise" sh "$TMPDIR/mise-installer"
+    assert_config_isolated
+    run_installer --dry-run >"$fixture/preview.log" 2>&1 || { cat "$fixture/preview.log"; fail 'full preview'; }
+    for needle in fisher.git tpm.git lazy.nvim.git bootstrap-fish.sh bootstrap-tmux.sh \
+        'bootstrap-nvim.lua plugins' 'bootstrap-nvim.lua tools'; do
+        assert_contains "$fixture/preview.log" "$needle"
+    done
+    assert_contains "$fixture/preview.log" '0.12.6'
+    for path in .config/nvim .config/fish .config/tmux .pi .omp .local/share/dotfiles/fisher \
+        .local/share/nvim/lazy .local/share/mise/installs; do
+        assert_absent "$HOME/$path"
+    done
+    assert_absent "$MISE_STATE_DIR/vars.toml"
+    cmp "$fixture/global.expected" "$MISE_CONFIG_DIR/config.toml"
+    pass 'apps 1 full native preview has no application side effects'
+
+    app_fixture apps-full
+    assert_config_isolated
+    apply
+    assert_applied
+    mise -C "$repo" bootstrap packages status --missing
+    mise -C "$repo" bootstrap repos status --missing
+    mise -C "$repo" ls --current --offline --json >"$fixture/tools.json"
+    if grep -E '"(missing|installed)": *(true|false)' "$fixture/tools.json" | grep -E '"missing": *true|"installed": *false'; then
+        fail 'declared tools are not installed'
+    fi
+    cmp "$fixture/global.expected" "$MISE_CONFIG_DIR/config.toml"
+    assert_eq "$(git -C "$XDG_DATA_HOME/dotfiles/fisher" rev-parse HEAD)" a04308be92daa6cfecdbb0ca58b1e8508664cff2
+    assert_eq "$(git -C "$HOME/.config/tmux/plugins/tpm" rev-parse HEAD)" e261deb1b47614eed3400089ce7197dc68acc4eb
+    lazy_ref=$(app_exec node -p "require(process.argv[1])['lazy.nvim'].commit" "$repo/home/.config/nvim/lazy-lock.json")
+    assert_eq "$(git -C "$XDG_DATA_HOME/nvim/lazy/lazy.nvim" rev-parse HEAD)" "$lazy_ref"
+    app_exec fish --command '
+        test (string join " " $tide_left_prompt_items) = "os pwd vcs newline character"; or exit 1
+        for f in fisher tide _tide_item_git _tide_item_vcs
+            functions -q $f; or exit 1
+        end
+        diff "$HOME/.config/fish/fish_plugins" (fisher list | psub); or exit 1
+    '
+    if grep -Ei 'configure.*tide|tide.*configure.*now' "$fixture/install.log"; then fail 'Tide opened a wizard'; fi
+    assert_regular "$HOME/.config/tmux/plugins/tmux-which-key/plugin/init.tmux"
+    # Fresh real processes repeat all locked-head, executable and parser readiness
+    # assertions in the application installer, not just receipt/file existence.
+    app_exec nvim --headless -u NONE -l "$repo/scripts/bootstrap-nvim.lua" plugins
+    app_exec nvim --headless -u NONE -l "$repo/scripts/bootstrap-nvim.lua" tools
+    pass 'apps 2-3 complete unattended native install and real application readiness'
+
+    mkdir -p "$fixture/outside"
+    for command in 'nvim --version' 'tmux -V' 'node --version' 'python3 --version' \
+        'jj --version' 'rg --version' 'fd --version'; do
+        read -r -a argv <<<"$command"
+        mise -C "$fixture/outside" which "${argv[0]}" >"$fixture/which"
+        assert_contains "$fixture/which" "$MISE_DATA_DIR/installs/"
+        mise -C "$fixture/outside" exec -- "${argv[@]}" >"$fixture/version"
+        [[ -s $fixture/version ]] || fail "no version outside checkout: $command"
+    done
+    pass 'apps 4 global fragment selects installed binaries outside checkout'
+
+    source_snapshot >"$fixture/source.expected"
+    cp "$HOME/.config/nvim/lazy-lock.json" "$fixture/lock.expected"
+    plugin_heads >"$fixture/heads.expected"
+    mkdir -p "$HOME/.pi/agent/sessions"
+    printf 'fixture auth\n' >"$HOME/.pi/agent/auth.json"
+    printf 'fixture session\n' >"$HOME/.pi/agent/sessions/smoke.txt"
+    printf '# unmanaged\n' >"$HOME/.config/fish/functions/smoke-generated.fish"
+    printf '%s\n' '-- unmanaged' >"$HOME/.config/nvim/lua/smoke-unmanaged.lua"
+    control_dir=$(mktemp -d /tmp/dotfiles-control.XXXXXX)
+    control_socket="$control_dir/tmux.sock"
+    trap 'app_exec tmux -S "$control_socket" kill-session -t dotfiles-control 2>/dev/null || true; rm -rf "$control_dir"' EXIT
+    app_exec tmux -S "$control_socket" -f /dev/null new-session -d -s dotfiles-control /bin/sh
+    app_exec tmux -S "$control_socket" set-option -g @smoke-sentinel untouched
+    control_pid=$(app_exec tmux -S "$control_socket" display-message -p '#{pid}')
+    control_id=$(app_exec tmux -S "$control_socket" display-message -p -t dotfiles-control '#{session_id}')
+    TMUX="$control_socket,$control_pid,0" apply
+    assert_eq "$(app_exec tmux -S "$control_socket" display-message -p '#{pid}')" "$control_pid"
+    assert_eq "$(app_exec tmux -S "$control_socket" display-message -p -t dotfiles-control '#{session_id}')" "$control_id"
+    assert_eq "$(app_exec tmux -S "$control_socket" show-option -gv @smoke-sentinel)" untouched
+    app_exec tmux -S "$control_socket" kill-session -t dotfiles-control
+    rm -rf "$control_dir"
+    trap - EXIT
+    source_snapshot >"$fixture/source.actual"
+    cmp "$fixture/source.expected" "$fixture/source.actual"
+    cmp "$fixture/lock.expected" "$HOME/.config/nvim/lazy-lock.json"
+    plugin_heads >"$fixture/heads.actual"
+    cmp "$fixture/heads.expected" "$fixture/heads.actual"
+    assert_text "$HOME/.pi/agent/auth.json" 'fixture auth'
+    assert_text "$HOME/.pi/agent/sessions/smoke.txt" 'fixture session'
+    assert_text "$HOME/.config/fish/functions/smoke-generated.fish" '# unmanaged'
+    assert_text "$HOME/.config/nvim/lua/smoke-unmanaged.lua" '-- unmanaged'
+    pass 'apps 5-6 repeat preserves sources/runtime/plugin revisions and inherited tmux control server'
+
+    # A failed real download must preserve the desired manifest and stop the task.
+    cp "$repo/home/.config/fish/fish_plugins" "$fixture/plugins.expected"
+    sed 's/ilancosman\/tide@.*/ilancosman\/tide@0000000000000000000000000000000000000000/' \
+        "$fixture/plugins.expected" >"$repo/home/.config/fish/fish_plugins"
+    run_installer --only files,dotfiles >"$fixture/invalid-deploy.log" 2>&1
+    cp "$HOME/.config/fish/fish_plugins" "$fixture/invalid.expected"
+    if mise -C "$repo" bootstrap --only task --yes >"$fixture/failed-fetch.log" 2>&1; then
+        fail 'invalid Tide revision succeeded'
+    fi
+    cmp "$fixture/invalid.expected" "$HOME/.config/fish/fish_plugins"
+    cmp "$fixture/invalid.expected" "$repo/home/.config/fish/fish_plugins"
+    source_snapshot | grep -v ' home/.config/fish/fish_plugins$' >"$fixture/source.failed"
+    grep -v ' home/.config/fish/fish_plugins$' "$fixture/source.expected" >"$fixture/source.without-manifest"
+    cmp "$fixture/source.without-manifest" "$fixture/source.failed"
+    if grep -F bootstrap-tmux.sh "$fixture/failed-fetch.log"; then fail 'task continued after Fisher failure'; fi
+    cp "$fixture/plugins.expected" "$repo/home/.config/fish/fish_plugins"
+    run_installer --only files,dotfiles >"$fixture/recover-deploy.log" 2>&1
+    mise -C "$repo" bootstrap --only task --yes >"$fixture/recover.log" 2>&1 || { cat "$fixture/recover.log"; fail 'Fisher recovery'; }
+    source_snapshot >"$fixture/source.actual"
+    cmp "$fixture/source.expected" "$fixture/source.actual"
+
+    plugin="$HOME/.config/tmux/plugins/tmux-sensible"
+    original_origin=$(git -C "$plugin" remote get-url origin)
+    git -C "$plugin" remote set-url origin https://example.invalid/wrong.git
+    if app_exec bash "$repo/scripts/bootstrap-tmux.sh" >"$fixture/plugin-conflict.log" 2>&1; then fail 'wrong-origin plugin accepted'; fi
+    assert_eq "$(git -C "$plugin" remote get-url origin)" https://example.invalid/wrong.git
+    git -C "$plugin" remote set-url origin "$original_origin"
+    yaml="$HOME/.config/tmux/plugins/tmux-which-key/config.yaml"
+    cp "$yaml" "$fixture/yaml.expected"
+    printf 'menu: [invalid\n' >"$yaml"
+    if app_exec bash "$repo/scripts/bootstrap-tmux.sh" >"$fixture/yaml-conflict.log" 2>&1; then fail 'invalid menu YAML accepted'; fi
+    assert_text "$yaml" 'menu: [invalid'
+    cp "$fixture/yaml.expected" "$yaml"
+    pass 'apps 7-8 real Fisher fetch failure/recovery, plugin origin and YAML conflicts'
+
+    # Dedicated Fish fixtures require only the native repos and deployed config;
+    # use the Fish supplied by the preceding full native package phase.
+    for seed in identical conflicting; do
+        app_fixture "apps-fisher-$seed"
+        run_installer --only repos,files,dotfiles >"$fixture/deploy.log" 2>&1 || { cat "$fixture/deploy.log"; fail 'seed deployment'; }
+        mkdir -p "$HOME/.config/fish/functions"
+        if [[ $seed == identical ]]; then
+            cp "$XDG_DATA_HOME/dotfiles/fisher/functions/fisher.fish" "$HOME/.config/fish/functions/fisher.fish"
+            bash "$repo/scripts/bootstrap-fish.sh" "$XDG_DATA_HOME/dotfiles/fisher"
+        else
+            printf '# preserve unowned Fisher\n' >"$HOME/.config/fish/functions/fisher.fish"
+            if bash "$repo/scripts/bootstrap-fish.sh" "$XDG_DATA_HOME/dotfiles/fisher" >"$fixture/conflict.log" 2>&1; then fail 'unowned Fisher conflict accepted'; fi
+            assert_text "$HOME/.config/fish/functions/fisher.fish" '# preserve unowned Fisher'
+        fi
+    done
+    for conflict in directory origin; do
+        app_fixture "apps-repo-$conflict"
+        path="$HOME/.config/tmux/plugins/tpm"
+        mkdir -p "$path"
+        printf 'keep native repo conflict\n' >"$path/sentinel"
+        if [[ $conflict == origin ]]; then
+            git -C "$path" init
+            git -C "$path" remote add origin https://example.invalid/wrong.git
+        fi
+        if run_installer --only repos >"$fixture/conflict.log" 2>&1; then fail "native repo accepted $conflict conflict"; fi
+        assert_text "$path/sentinel" 'keep native repo conflict'
+        if [[ $conflict == origin ]]; then
+            assert_eq "$(git -C "$path" remote get-url origin)" https://example.invalid/wrong.git
+        fi
+    done
+    pass 'apps 7-8 identical Fisher seed migration and preserved unowned/native repository conflicts'
+)
+
+if [[ $mode == apps ]]; then
+    apps
+else
+    fresh_and_local_state
+    dry_run
+    identity_overrides
+    safe_conflicts
+    managed_pruning
+    retired_integrations
+    fish_activation
+fi
+printf 'All isolated %s bootstrap scenarios passed (%s).\n' "$mode" "$platform"

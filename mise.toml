@@ -1,7 +1,12 @@
 min_version = "2026.11.8"
+include = ["home/.config/mise/conf.d/dotfiles-tools.toml"]
+
+[env]
+_.path = ["{{ system_brew_prefix }}/bin", "{{ system_brew_prefix }}/sbin"]
 
 [settings]
 dotfiles.root = "."
+task.show_full_cmd = true
 
 [vars.git_name]
 default = "nvonbulow"
@@ -10,6 +15,30 @@ prompt = "Git/JJ author name"
 [vars.git_email]
 default = "nick@nvonbulow.com"
 prompt = "Git/JJ author email"
+
+[bootstrap.packages]
+fish = "latest"
+git = "latest"
+curl = "latest"
+tar = "latest"
+gzip = "latest"
+unzip = "latest"
+bc = "latest"
+make = { version = "latest", os = "linux" }
+ca-certificates = { version = "latest", os = "linux" }
+cxx-toolchain = { version = "latest", os = "linux", names = { apt = "build-essential", dnf = "gcc-c++", pacman = "base-devel", apk = "build-base", zypper = "gcc-c++", brew = "llvm" } }
+
+[bootstrap.repos."{{ xdg_data_home }}/dotfiles/fisher"]
+url = "https://github.com/jorgebucaran/fisher.git"
+ref = "a04308be92daa6cfecdbb0ca58b1e8508664cff2"
+
+[bootstrap.repos."~/.config/tmux/plugins/tpm"]
+url = "https://github.com/tmux-plugins/tpm.git"
+ref = "e261deb1b47614eed3400089ce7197dc68acc4eb"
+
+[bootstrap.repos."{{ xdg_data_home }}/nvim/lazy/lazy.nvim"]
+url = "https://github.com/folke/lazy.nvim.git"
+ref = "{{ read_json(path='home/.config/nvim/lazy-lock.json')['lazy.nvim']['commit'] }}"
 
 [bootstrap.directories."~/.pi"]
 mode = "0700"
@@ -38,5 +67,16 @@ exclude = [".config/nvim/.neoconf.json"]
 "~/.config/fish/fish_plugins" = { mode = "copy", permissions = "0644" }
 
 [bootstrap.hooks]
+pre-packages = "sh {{ config_root | quote }}/scripts/bootstrap-prerequisites.sh"
 pre-dotfiles = "sh {{ config_root | quote }}/scripts/agent-links.sh check"
 post-dotfiles = "sh {{ config_root | quote }}/scripts/agent-links.sh apply"
+
+[tasks.bootstrap]
+description = "Install configured Fish, tmux, and Neovim plugins"
+timeout = "30m"
+run = [
+  "bash {{ config_root | quote }}/scripts/bootstrap-fish.sh {{ xdg_data_home | quote }}/dotfiles/fisher",
+  "bash {{ config_root | quote }}/scripts/bootstrap-tmux.sh",
+  "nvim --headless -u NONE -l {{ config_root | quote }}/scripts/bootstrap-nvim.lua plugins",
+  "nvim --headless -u NONE -l {{ config_root | quote }}/scripts/bootstrap-nvim.lua tools",
+]

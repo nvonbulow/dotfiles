@@ -52,4 +52,4 @@ if [ -t 0 ] && [ -t 1 ]; then
 else
   set -- --yes "$@"
 fi
-exec "$mise" -C "$script_dir" bootstrap --only files,dotfiles --prune-dotfiles "$@"
+exec "$mise" -C "$script_dir" bootstrap --prune-dotfiles "$@"
