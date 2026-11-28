@@ -1,0 +1,13 @@
+[env]
+EDITOR = "nvim"
+VISUAL = "nvim"
+
+[tools]
+"aqua:neovim/neovim" = "0.12.6"
+"aqua:tmux/tmux-builds" = "3.8"
+"aqua:tree-sitter/tree-sitter" = "0.26.1"
+"aqua:jj-vcs/jj" = "0.40.0"
+"aqua:BurntSushi/ripgrep" = "16.0.0"
+"aqua:sharkdp/fd" = "10.5.2"
+node = "24.22.3"
+python = "3.13"

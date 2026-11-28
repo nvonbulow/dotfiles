@@ -1,0 +1,104 @@
+min_version = "2026.11.8"
+include = ["home/.config/mise/conf.d/dotfiles-tools.toml"]
+
+[env]
+_.path = ["{{ system_brew_prefix }}/bin", "{{ system_brew_prefix }}/sbin"]
+
+[settings]
+dotfiles.root = "."
+task.show_full_cmd = true
+
+[vars.git_name]
+default = "nvonbulow"
+prompt = "Git/JJ author name"
+
+[vars.git_email]
+default = "nick@nvonbulow.com"
+prompt = "Git/JJ author email"
+
+[bootstrap.packages]
+fish = "latest"
+git = "latest"
+curl = "latest"
+tar = { version = "latest", names = { brew = "gnu-tar" } }
+gzip = "latest"
+unzip = "latest"
+bc = "latest"
+make = { version = "latest", os = "linux" }
+ca-certificates = { version = "latest", os = "linux" }
+cxx-toolchain = { version = "latest", os = "linux", names = { apt = "build-essential", dnf = "gcc-c++", pacman = "base-devel", apk = "build-base", zypper = "gcc-c++", brew = "llvm" } }
+
+[bootstrap.user]
+login_shell = "fish"
+
+[bootstrap.mise_shell_activate]
+fish = "auto"
+
+[bootstrap.settings.macos.keyboard]
+key_repeat = 2
+initial_key_repeat = 15
+press_and_hold = false
+
+[bootstrap.settings.macos.finder]
+show_all_files = true
+show_pathbar = true
+
+[bootstrap.repos."{{ xdg_data_home }}/dotfiles/fisher"]
+url = "https://github.com/jorgebucaran/fisher.git"
+ref = "a04308be92daa6cfecdbb0ca58b1e8508664cff2"
+
+[bootstrap.repos."~/.config/tmux/plugins/tpm"]
+url = "https://github.com/tmux-plugins/tpm.git"
+ref = "e261deb1b47614eed3400089ce7197dc68acc4eb"
+
+[bootstrap.repos."{{ xdg_data_home }}/nvim/lazy/lazy.nvim"]
+url = "https://github.com/folke/lazy.nvim.git"
+ref = "{{ read_json(path='home/.config/nvim/lazy-lock.json')['lazy.nvim']['commit'] }}"
+
+[bootstrap.directories."~/.pi"]
+mode = "0700"
+os = "unix"
+
+[bootstrap.directories."~/.pi/agent"]
+mode = "0700"
+os = "unix"
+
+[bootstrap.directories."~/.omp/agent"]
+mode = "0700"
+os = "unix"
+
+[bootstrap.directories."~/.ssh"]
+mode = "0700"
+os = "unix"
+
+[dotfiles]
+"~/.config/fish/config.fish/local-bin" = { line = 'fish_add_path --path "$HOME/.local/bin"', position = "prepend" }
+
+[dotfile_groups.home]
+root = "home"
+target = "~"
+mode = "symlink-each"
+exclude = [".config/nvim/.neoconf.json"]
+
+[dotfile_groups.home.entries]
+"~/.gitconfig" = { source = ".gitconfig.tera", mode = "template", permissions = "0644" }
+"~/.config/jj/config.toml" = { source = ".config/jj/config.toml.tera", mode = "template", permissions = "0644" }
+"~/.pi/agent/settings.json" = { mode = "copy", permissions = "0600" }
+"~/.omp/agent/config.yml" = { mode = "copy", permissions = "0600" }
+"~/.config/nvim/lazy-lock.json" = { mode = "copy", permissions = "0644" }
+"~/.config/fish/fish_plugins" = { mode = "copy", permissions = "0644" }
+
+[bootstrap.hooks]
+pre-packages = "sh {{ config_root | quote }}/scripts/bootstrap-prerequisites.sh"
+pre-dotfiles = "sh {{ config_root | quote }}/scripts/agent-links.sh check"
+post-dotfiles = "sh {{ config_root | quote }}/scripts/agent-links.sh apply"
+
+[tasks.bootstrap]
+description = "Install configured Fish, tmux, and Neovim plugins"
+timeout = "30m"
+run = [
+  "bash {{ config_root | quote }}/scripts/bootstrap-fish.sh {{ xdg_data_home | quote }}/dotfiles/fisher",
+  "bash {{ config_root | quote }}/scripts/bootstrap-tmux.sh",
+  "nvim --headless -u NONE -l {{ config_root | quote }}/scripts/bootstrap-nvim.lua plugins",
+  "nvim --headless -u NONE -l {{ config_root | quote }}/scripts/bootstrap-nvim.lua tools",
+]
